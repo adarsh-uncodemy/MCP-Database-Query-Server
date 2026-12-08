@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MCP Server for Database Querying</title><link rel="stylesheet" href="css/styles.css"></head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><button id="menu" aria-label="Toggle navigation" aria-expanded="false">Menu</button>
+<strong>MCP Server for Database Querying</strong><button id="theme" aria-label="Toggle dark mode">Theme</button></header>
+<nav id="toc" aria-label="Table of contents"><ol>
+<li><a href="#overview">Overview</a></li><li><a href="#download">Download</a></li><li><a href="#visuals">Visual guide</a></li><li><a href="#glossary">Glossary</a></li><li><a href="#stack">Stack</a></li>
+<li><a href="#architecture">Architecture</a></li><li><a href="#database">Database and ER</a></li><li><a href="#tools">Tools</a></li>
+<li><a href="#files">Files</a></li><li><a href="#code">Source code</a><ul class="sub"><li><a href="#code-backend">Backend code</a></li><li><a href="#code-database">Database code</a></li><li><a href="#code-frontend">Frontend code</a></li><li><a href="#code-tests">Tests</a></li><li><a href="#code-config">Config and docs</a></li></ul></li><li><a href="#commands">Commands</a></li><li><a href="#client">Client config</a></li>
+<li><a href="#examples">Examples</a></li><li><a href="#security">Security</a></li><li><a href="#tradeoffs">Pros, cons, alternatives</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#interview">Interview Q&amp;A</a></li></ol></nav>
+<main id="main">
+<section id="overview"><h1>MCP Server for Database Querying</h1>
+<p class="lead">An MCP server exposes five controlled, read-only database tools. An AI client picks a tool; the server validates the request and returns bounded rows.</p>
+<p>MCP is a protocol and does not write SQL. The LLM inside the client interprets your question; this server never trusts the SQL it receives.</p>
+<ul><li>Goal: learn MCP, SQL, Python, SQLAlchemy and defensive design.</li><li>Use cases: approved analytics questions, data exploration, internal helpers.</li></ul>
+<p class="note">Status: code was generated but not run against live MySQL or an MCP client in this build. Tests in <code>backend/tests</code> cover validation only.</p></section>
+
+<section id="download"><h2>Download the project</h2>
+<p>The zip holds the backend, database scripts, tests, this website and the setup guide. Your <code>.env</code> and <code>.venv</code> are never included.</p>
+<p class="actions"><a class="btn" href="downloads/mcp-database-query-server.zip" download>Download project (.zip)</a><a class="btn alt" href="downloads/PREREQUISITES.md" download>Download setup guide (.md)</a></p>
+<p>The setup guide lists what to learn, what to install on macOS, every command in order with the result to expect, and common errors.</p>
+<p class="note">The buttons use files in <code>website/downloads/</code>. If a download fails, run <code>python3 website/build_zip.py</code> from the project root.</p></section>
+
+<section id="visuals"><h2>Visual guide</h2>
+<p class="lead">The same project explained in pictures. No technical background needed.</p>
+<h3>The idea in one picture</h3>
+<figure><img src="img/non-tech-analogy.svg" alt="You ask an AI assistant, which goes through a security desk to a records room, and the answer comes back." loading="lazy"><figcaption>Think of a library with a very careful front desk.</figcaption></figure>
+<p>You ask a helper (the AI assistant) a question in everyday words. The helper never walks into the records room itself. It goes through our security desk (the server), which only allows look-only questions about approved lists. The records room (the database) hands back just what was asked, and the helper explains it to you.</p>
+<h3>What happens to one question</h3>
+<figure><img src="img/flowchart.svg" alt="Flowchart: the question is checked, then either refused or answered with a look-only query." loading="lazy"><figcaption>Every question follows the same path.</figcaption></figure>
+<p>If a request looks risky, such as trying to change or delete information, it is refused and nothing is run. Safe requests run with limits on time and on how many rows come back.</p>
+<h3>How the information is organised</h3>
+<div class="scroll"><img class="min" src="img/er-diagram.svg" alt="Entity relationship diagram: customers place orders, orders contain order items, and each item is one product." loading="lazy"></div>
+<p>There are four lists (tables). Customers place orders, each order contains items, and each item is one product. A <strong>primary key (PK)</strong> is a unique ID, like a membership number. A <strong>foreign key (FK)</strong> is that ID reused in another list to link records, for example an order stores the customer ID so we know who placed it.</p>
+<h3>What answers could look like</h3>
+<div class="charts"><figure><img src="img/chart-revenue-by-month.svg" alt="Bar chart of total sales for January, February and March." loading="lazy"><figcaption>Which month had the most sales?</figcaption></figure><figure><img src="img/chart-orders-by-status.svg" alt="Bar chart: four completed orders, one shipped, one pending." loading="lazy"><figcaption>How many orders are in each stage?</figcaption></figure><figure><img src="img/chart-revenue-by-category.svg" alt="Bar chart of item sales: Electronics highest, then Furniture, then Stationery." loading="lazy"><figcaption>Which product category sells most?</figcaption></figure></div>
+<p class="note">The server returns rows, not charts; an AI client could draw charts like these from those rows. These ones are generated by <code>website/build_images.py</code> from the fictional sample data, not from a live database.</p></section>
+
+<section id="glossary"><h2>Glossary</h2>
+<label for="gsearch">Search terms</label><input id="gsearch" type="search" placeholder="e.g. foreign key"><p id="gempty" hidden>No matching term.</p>
+<dl id="gl">
+<dt>MCP</dt><dd>Model Context Protocol: a standard way for AI clients to use tools and data.</dd>
+<dt>Client / Server</dt><dd>The client is the AI app; the server is our Python program that offers tools.</dd>
+<dt>Tool / Resource / Prompt</dt><dd>A tool is a callable function; a resource is readable data; a prompt is a reusable template. This project implements tools only.</dd>
+<dt>LLM</dt><dd>The language model in or behind the client. It chooses tools and writes SQL.</dd>
+<dt>SQL / Query</dt><dd>The language for reading relational data; a query is one request.</dd>
+<dt>Schema, Table, Row, Column</dt><dd>The structure of the data: a table holds rows (records) made of columns (fields).</dd>
+<dt>Primary key (PK)</dt><dd>A column that uniquely identifies a row.</dd>
+<dt>Foreign key (FK)</dt><dd>A column that points to a key in another table.</dd>
+<dt>ORM / SQLAlchemy</dt><dd>An ORM maps tables to code objects. SQLAlchemy also offers a Core layer for plain SQL, which we use.</dd>
+<dt>Driver (PyMySQL)</dt><dd>The library that talks to MySQL on SQLAlchemy's behalf.</dd>
+<dt>Connection pool</dt><dd>A small set of reusable database connections.</dd>
+<dt>Environment variable</dt><dd>A setting supplied outside the code, e.g. from <code>.env</code>.</dd>
+<dt>Validation</dt><dd>Checking input is acceptable before using it.</dd>
+<dt>Parameterized query</dt><dd>SQL with placeholders such as <code>:city</code>; values are sent separately so they cannot change the SQL structure.</dd>
+<dt>Allowlist</dt><dd>A list of what is permitted; everything else is refused.</dd>
+<dt>stdio transport</dt><dd>The client starts the server and talks to it over standard input/output.</dd>
+</dl></section>
+
+<section id="stack"><h2>Stack</h2><div class="scroll"><table>
+<thead><tr><th>Part</th><th>Role</th><th>Alternative</th></tr></thead><tbody>
+<tr><td>Python</td><td>Backend language</td><td>Node.js / TypeScript</td></tr>
+<tr><td>MCP Python SDK (FastMCP)</td><td>Protocol and tool registration</td><td>Hand-written protocol (not advised)</td></tr>
+<tr><td>MySQL</td><td>Data store</td><td>PostgreSQL, SQLite</td></tr>
+<tr><td>SQLAlchemy 2 + PyMySQL</td><td>Connections and execution</td><td>Driver only</td></tr>
+<tr><td>sqlglot</td><td>SQL parsing for validation</td><td>sqlparse (weaker structure)</td></tr>
+<tr><td>HTML/CSS/JS</td><td>This static site</td><td>React (not needed)</td></tr></tbody></table></div></section>
+
+<section id="architecture"><h2>Architecture</h2>
+<p>Five parts work together. The AI client understands your question; our MCP server is the only door to the database and checks every request.</p>
+<figure><img src="img/architecture.svg" alt="Architecture: user, AI client, MCP server, DB toolkit and MySQL in a row, with results returning to the user." loading="lazy"><figcaption>Solid arrows go forward as requests. The dashed arrow brings the answer back.</figcaption></figure><div class="cards"><div class="card"><h4>User</h4><p>Asks in everyday language. Never touches the database directly.</p></div><div class="card"><h4>AI client</h4><p>An MCP-compatible app. Its LLM reads the tool list and picks a tool and arguments.</p></div><div class="card"><h4>MCP server</h4><p>Our Python program. Checks the request, applies limits and returns safe errors.</p></div><div class="card"><h4>DB toolkit</h4><p>SQLAlchemy runs the query through the PyMySQL driver, with timeouts and a small connection pool.</p></div><div class="card"><h4>MySQL</h4><p>Stores the data. The server logs in as a SELECT-only user.</p></div></div>
+<h3>One question, step by step</h3>
+<figure><img src="img/flowchart.svg" alt="Flowchart of one question: check, then refuse or run a look-only query and explain." loading="lazy"><figcaption>Unsafe requests stop at the diamond. Nothing is run.</figcaption></figure><h3>Sequence</h3>
+<figure><img src="img/sequence.svg" alt="Sequence diagram of one question across user, AI client, MCP server and MySQL." loading="lazy"><figcaption>Time runs downward. Dashed arrows are results coming back.</figcaption></figure><ol><li>The user asks; the client hands the question to its LLM.</li><li>The client calls a tool on the server with arguments.</li><li>The server validates before anything touches MySQL.</li><li>Only a validated SELECT is sent, with a time limit.</li><li>MySQL returns rows; the server caps them and returns structured data; the client explains it.</li></ol>
+<details><summary>Text version of the diagrams</summary><pre><code>User -&gt; AI client (LLM picks tool) -&gt; MCP server (validate) -&gt; SQLAlchemy/PyMySQL -&gt; MySQL
+MySQL -&gt; bounded rows -&gt; MCP server -&gt; AI client -&gt; explanation to user</code></pre></details></section>
+
+<section id="database"><h2>Database and ER</h2>
+<p>The sample database <code>company_analytics</code> models a small online shop. All people and values are fictional.</p>
+<div class="scroll"><img class="min" src="img/er-diagram.svg" alt="ER diagram: customers place orders, orders contain order items, each item is one product." loading="lazy"></div>
+<p><strong>Relationships:</strong> one customer has many orders; one order has many items; one product appears in many items. <strong>PK</strong> uniquely identifies a row; <strong>FK</strong> points to a row in another table.</p>
+<div class="cards"><div class="card"><h4>customers</h4><p>People who buy.</p><ul><li><span class="k pk">PK</span>customer_id</li><li><span class="k">&nbsp;</span>full_name</li><li><span class="k">&nbsp;</span>email (unique)</li><li><span class="k">&nbsp;</span>city</li><li><span class="k">&nbsp;</span>created_at</li></ul></div><div class="card"><h4>products</h4><p>Things for sale.</p><ul><li><span class="k pk">PK</span>product_id</li><li><span class="k">&nbsp;</span>product_name</li><li><span class="k">&nbsp;</span>category</li><li><span class="k">&nbsp;</span>unit_price</li></ul></div><div class="card"><h4>orders</h4><p>One purchase by one customer.</p><ul><li><span class="k pk">PK</span>order_id</li><li><span class="k">FK</span>customer_id</li><li><span class="k">&nbsp;</span>order_date</li><li><span class="k">&nbsp;</span>status</li><li><span class="k">&nbsp;</span>total_amount</li></ul></div><div class="card"><h4>order_items</h4><p>One product line inside an order.</p><ul><li><span class="k pk">PK</span>order_item_id</li><li><span class="k">FK</span>order_id</li><li><span class="k">FK</span>product_id</li><li><span class="k">&nbsp;</span>quantity</li><li><span class="k">&nbsp;</span>unit_price</li></ul></div></div>
+<p>Indexes on city, category, customer, date and the foreign keys speed up lookups. Example question (not run): total spend per customer.</p>
+<pre><code>SELECT c.full_name, SUM(o.total_amount) AS spent
+FROM customers c JOIN orders o ON o.customer_id = c.customer_id
+GROUP BY c.full_name ORDER BY spent DESC</code></pre></section>
+
+<section id="tools"><h2>Tools</h2><div class="scroll"><table>
+<thead><tr><th>Tool</th><th>Input</th><th>Output</th></tr></thead><tbody>
+<tr><td>list_tables</td><td>none</td><td>approved table names</td></tr>
+<tr><td>describe_table</td><td>table_name</td><td>column names, types, nullability</td></tr>
+<tr><td>query_database</td><td>sql, parameters</td><td>columns, rows, row_count, truncated</td></tr>
+<tr><td>get_table_sample</td><td>table_name, limit (1-50)</td><td>sample rows</td></tr>
+<tr><td>get_database_stats</td><td>none</td><td>row count per table</td></tr></tbody></table></div></section>
+
+<section id="files"><h2>Files</h2><pre><code>backend/app/server.py        MCP entry point, tool registration, logging
+backend/app/config.py        .env settings, approved tables
+backend/app/database.py      engine, timeout, row and size caps
+backend/app/security.py      SQL validation
+backend/app/tools/           metadata.py, query.py
+backend/tests/               validation tests
+database/                    schema.sql, seed.sql, create_readonly_user.sql
+website/                     index.html, css/styles.css, js/main.js</code></pre>
+<p>Deviation from the brief: added <code>database/create_readonly_user.sql</code>, <code>backend/pytest.ini</code> and <code>__init__.py</code> files.
+Complete code for every file is in the <a href="#code">Source code</a> section.</p></section>
+
+<section id="code"><h2>Complete source code</h2>
+<p>Every file used to build this project. Choose a group, pick a file, then copy it. The code is generated from the real files by <code>website/build_code.py</code>; after editing any file, run <code>python3 website/build_code.py</code> to refresh this section.</p>
+<div id="codeviewer"></div><noscript><p class="note">Turn on JavaScript to view the code here, or open the files in the project folder.</p></noscript></section>
+
+<section id="commands"><h2>Commands</h2>
+<p>Run from the project root unless noted. None of these were executed in this build.</p>
+<pre><code>python3 --version</code></pre><p>Checks Python (3.10+). Error: "command not found" means install Python.</p>
+<pre><code>python3 -m venv .venv &amp;&amp; source .venv/bin/activate</code></pre><p>Creates and enters an isolated environment; the prompt shows <code>(.venv)</code>.</p>
+<pre><code>pip install -r backend/requirements.txt</code></pre><p>Installs dependencies. Error: version conflicts mean checking Python version.</p>
+<pre><code>cp .env.example .env</code></pre><p>Creates your private settings file. Set DB_PASSWORD.</p>
+<pre><code>mysql -u root -p &lt; database/schema.sql
+mysql -u root -p &lt; database/seed.sql
+mysql -u root -p &lt; database/create_readonly_user.sql</code></pre><p>Creates tables, loads fictional rows, creates the SELECT-only user. Error: "mysql: command not found" means install MySQL.</p>
+<pre><code>cd backend &amp;&amp; pytest -q</code></pre><p>Runs the validation tests; no database needed.</p>
+<pre><code>cd backend &amp;&amp; python -m app.server</code></pre><p>Starts the stdio server. It prints nothing and waits for a client; that is normal.</p></section>
+
+<section id="client"><h2>Client config</h2>
+<p>Example for Claude Desktop. Replace the placeholders; config format varies by client and version, so check its docs.</p>
+<pre><code>{"mcpServers":{"company-analytics-db":{
+  "command":"/ABS/PATH/mcp-database-query-server/.venv/bin/python",
+  "args":["-m","app.server"],
+  "env":{"PYTHONPATH":"/ABS/PATH/mcp-database-query-server/backend"}}}}</code></pre></section>
+
+<section id="examples"><h2>Examples</h2><div class="scroll"><table>
+<thead><tr><th>Question</th><th>Tool and arguments</th></tr></thead><tbody>
+<tr><td>What data is available?</td><td>list_tables</td></tr>
+<tr><td>Show customers in Delhi</td><td>query_database: <code>SELECT full_name FROM customers WHERE city = :c</code>, <code>{"c":"Delhi"}</code></td></tr>
+<tr><td>How big is each table?</td><td>get_database_stats</td></tr></tbody></table></div>
+<p>With the seed data, the Delhi query returns Asha Example and Dev Test (expected, not yet run).</p></section>
+
+<section id="security"><h2>Security</h2><ul>
+<li>SELECT-only MySQL user: the main boundary.</li><li>Parser validation: one SELECT, approved tables, no INTO, locks, variables or SLEEP-style functions.</li>
+<li>Bound parameters, row cap, response cap, execution timeout.</li><li>Safe errors; logs contain tool name, duration and status only.</li>
+<li>Limits: parser and MySQL may differ; valid but heavy queries can still be slow; hosted LLMs see returned rows.</li></ul></section>
+
+<section id="tradeoffs"><h2>Advantages, disadvantages and alternatives</h2>
+<div class="panel"><div class="pcol good"><h3>Advantages</h3><ul><li><strong>Easier data exploration.</strong> People can ask approved questions in plain language instead of writing SQL for every need.</li><li><strong>One standard interface.</strong> MCP lets different compatible AI clients use the same server without custom integrations.</li><li><strong>Safer by design.</strong> A SELECT-only user, parser checks, row caps and timeouts reduce the chance of accidental damage.</li><li><strong>Controlled access.</strong> Only approved tables are exposed, so private tables stay hidden.</li><li><strong>Low cost to run.</strong> It runs locally on a laptop with no paid service and no model training.</li><li><strong>Good learning project.</strong> It combines Python, SQL, database design, AI tool use and security in one place.</li></ul></div><div class="pcol bad"><h3>Disadvantages</h3><ul><li><strong>The AI can be wrong.</strong> It may misread a question or choose the wrong tool, so answers should be checked.</li><li><strong>Valid SQL can still be costly.</strong> A read-only query can be slow or heavy; timeouts and row caps only limit the damage.</li><li><strong>Validation has limits.</strong> A parser cannot promise to match MySQL in every case, so the database permissions remain the real safety net.</li><li><strong>Client support varies.</strong> Setup steps and config formats differ by client and version.</li><li><strong>Ongoing maintenance.</strong> Schema changes, new tables and permission updates need work; outages return errors.</li><li><strong>Privacy.</strong> Rows returned to a hosted model leave your machine, which may break company or legal rules.</li></ul></div><div class="pcol wide"><h3>Alternatives</h3><div class="scroll"><table><thead><tr><th>Alternative</th><th>Better when</th><th>Trade-off</th></tr></thead><tbody><tr><td>SQL and a database GUI</td><td>Users know SQL and want full control</td><td>No natural language; skill needed</td></tr><tr><td>REST API</td><td>An app needs fixed, predictable endpoints</td><td>Every new question needs new code</td></tr><tr><td>Text-to-SQL web app without MCP</td><td>Only one app needs database access</td><td>Not reusable by other AI clients</td></tr><tr><td>BI dashboard</td><td>Teams need governed, repeatable reports</td><td>Less flexible for one-off questions</td></tr><tr><td>SQLite instead of MySQL</td><td>A tiny local demo with minimal setup</td><td>Fewer permission controls</td></tr></tbody></table></div></div></div></section>
+
+<section id="troubleshooting"><h2>Troubleshooting</h2>
+<div class="panel one"><details><summary><code>ModuleNotFoundError: No module named 'app'</code></summary><p><strong>Likely cause:</strong> The command ran from the wrong folder.</p><p><strong>Fix:</strong> Run from <code>backend/</code>, or set PYTHONPATH to the backend path.</p><pre><code>cd backend
+python -m app.server</code></pre></details><details><summary><code>No module named 'sqlglot'</code> (or mcp, sqlalchemy, pytest)</summary><p><strong>Likely cause:</strong> The virtual environment is not active or the install was skipped.</p><p><strong>Fix:</strong> Activate the environment and install again from the project root.</p><pre><code>source .venv/bin/activate
+pip install -r backend/requirements.txt</code></pre></details><details><summary><code>Access denied for user 'mcp_readonly'</code></summary><p><strong>Likely cause:</strong> The password in <code>.env</code> differs from the one in <code>create_readonly_user.sql</code>.</p><p><strong>Fix:</strong> Make both match, then recreate the user.</p><pre><code>mysql -u root -p &lt; database/create_readonly_user.sql</code></pre></details><details><summary>Tool returns 'Database is unavailable'</summary><p><strong>Likely cause:</strong> MySQL is stopped, the host or port is wrong, or the query timed out.</p><p><strong>Fix:</strong> Start MySQL and check the DB_ values in <code>.env</code>.</p><pre><code>brew services start mysql</code></pre></details><details><summary>Client shows no tools</summary><p><strong>Likely cause:</strong> A wrong absolute path in the client config, or the client was not fully restarted.</p><p><strong>Fix:</strong> Check the python path and PYTHONPATH, save, then quit and reopen the client.</p></details><details><summary><code>ImportError</code> for FastMCP</summary><p><strong>Likely cause:</strong> The installed MCP SDK version differs from what the code expects.</p><p><strong>Fix:</strong> Compare the import in <code>server.py</code> with the installed SDK's documentation and update it.</p><pre><code>pip show mcp</code></pre></details><details><summary>A query is rejected</summary><p><strong>Likely cause:</strong> The validator allows one SELECT on approved tables only. UNION, INTO, locks, variables and SLEEP are blocked.</p><p><strong>Fix:</strong> Rewrite it as one simple SELECT using the four approved tables and :name placeholders.</p></details><details><summary>Download button does nothing</summary><p><strong>Likely cause:</strong> <code>website/downloads/</code> has not been built.</p><p><strong>Fix:</strong> Build the files.</p><pre><code>python3 website/build_code.py
+python3 website/build_zip.py</code></pre></details></div></section>
+
+<section id="interview"><h2>Interview Q&amp;A</h2>
+<details><summary>Does MCP generate SQL?</summary><p>No. The client's LLM does; the server validates it.</p></details>
+<details><summary>Why a read-only user?</summary><p>It limits damage even if validation fails.</p></details>
+<details><summary>Why parameterize?</summary><p>Values travel separately, so they cannot alter the query structure.</p></details>
+<details><summary>Why cap results?</summary><p>It protects memory, the client's context and privacy.</p></details>
+<details><summary>What if MySQL is down?</summary><p>The tool returns a generic unavailable error without details.</p></details>
+</section></main>
+<script src="js/code-data.js"></script><script src="js/main.js"></script></body></html>
